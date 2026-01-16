@@ -1,0 +1,296 @@
+---
+title: "R Task 3"
+author: "Hamid"
+date: "2026-01-06"
+output: 
+   html_document: 
+     toc: true
+     toc_float: true
+     highlight: zenburn
+---
+
+## Setup
+
+```{r setup, include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE}
+
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(plotly)
+library(lubridate)
+library(readxl)
+library(readr)
+library("DT")
+library(RMariaDB)
+library(maps)
+library(mapdata)
+library(reshape2)
+readRenviron("C:/Users/Acer/OneDrive/Documents/.Renviron")
+```
+
+
+## Tables
+
+```{r table, include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE}
+
+maria=dbConnect(  
+  drv = RMariaDB::MariaDB(),  
+  username = Sys.getenv("MYSQL_USER"),  
+  password = Sys.getenv("MYSQL_PASSWORD"),  
+  host = Sys.getenv("MYSQL_HOST"),  
+  port = Sys.getenv("MYSQL_PORT"),  
+  charset="utf8mb4"
+)
+
+dbSendQuery(maria, "SET NAMES utf8mb4;")
+Sys.setlocale(category = "LC_ALL",locale = "az_AZ")
+db = "code_train"
+dbSendQuery(maria,paste("use ",db,";",sep=""))
+heart = data.table(dbGetQuery(maria,"select * from heart_disease"))
+
+map = data.table(dbGetQuery(maria,"select * from hd_map"))
+
+dbDisconnect(maria)
+
+datatable(heart)
+
+datatable(map)
+
+```
+
+
+## Analysis Tasks
+
+
+### Feature Engineering
+
+
+Created a gender variable with descriptive labels (Male/Female) for analysis.
+
+
+```{r T1 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+d=heart %>% 
+  mutate(gender_name=ifelse(gender==0,"Male","Female"))
+
+
+datatable(d)
+
+```
+
+
+
+
+### Aggregation by Country and Gender
+
+Aggregated the dataset to calculate the number of patients and average cholesterol (chol) for each combination of country and gender. This allows us to compare cholesterol levels across demographics.
+
+
+```{r T2 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+hdmap=inner_join(heart,map,by="patient_id")
+
+e=hdmap %>% 
+  group_by(country_of_residence,gender) %>% 
+  summarise(say=n(),mean_chol=round(mean(chol),2))
+
+
+datatable(e)
+
+
+
+```
+
+
+
+
+### Age Distribution Analysis by Gender
+
+Performed an analysis of age distribution separated by gender to understand demographic patterns and potential health trends.
+
+```{r T3 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+a=heart %>% 
+  group_by(gender) %>% 
+  summarise(age)
+
+datatable(a)
+
+ggplotly(ggplot(a,aes(factor(gender),age))+
+  geom_boxplot()+
+  stat_summary(fun = mean, geom = "point", shape = 20, size = 3, color = "red")+
+  scale_x_discrete(labels = c("0" = "Male", "1" = "Female")))
+
+
+
+
+
+
+```
+
+
+
+
+### Age Category Creation
+
+Created a new age category variable to group patients into meaningful age ranges for further analysis and visualization.
+
+```{r T4 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+b= heart %>% 
+  mutate(age_category=case_when(age >= 70 ~ "elderly",
+                                age >= 50 ~ "older adult",
+                                age >= 29 ~ "middle-aged"))
+
+
+datatable(b)
+
+
+```
+
+
+
+
+### Visualization of Patient Counts by Year of Birth
+
+Visualized the number of patients per birth year to examine trends over time.
+
+```{r T5 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+
+c=heart %>% 
+  mutate(date_of_birth=2026-age) %>% 
+  group_by(date_of_birth) %>% 
+  summarise(say=n())
+
+datatable(c)
+
+ggplotly(ggplot(c,aes(factor(date_of_birth),say,fill = say))+
+  geom_col()+
+  theme(axis.text.x = element_text(angle = 90))+
+  labs(title = "Number of patients by year",x="year"))
+
+
+```
+
+
+### Aggregation by Age Category and Country with Visualization
+
+Calculated patient counts and average cholesterol for each age category and country. Visualized results in two separate plots (one for counts, one for cholesterol levels) to identify patterns across groups.
+
+```{r T6 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+datatable(e)
+
+ggplot(e, aes(
+  x = country_of_residence,
+  y = say,
+  color = factor(gender,levels = c(1,0) ,labels = c("Female", "Male"))
+)) +
+  geom_point(
+    position = position_jitterdodge(
+      jitter.width = 0.15,
+      dodge.width = 0.8
+    ),
+    size = 2
+  ) +
+  theme_minimal()+
+  labs(title = "Number of patients by country",color="Gender")
+
+```
+
+### Scatter Plot of Age vs Cholesterol with Regression Line
+
+Created a scatter plot of age versus cholesterol and added a regression line to examine linear trends between age and cholesterol levels.
+
+
+```{r II qrafik,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE}
+
+ggplot(e, aes(
+  x = country_of_residence,
+  y = mean_chol,
+  color = factor(gender,levels = c(1,0) ,labels = c("Female", "Male"))
+)) +
+  geom_point(
+    position = position_jitterdodge(
+      jitter.width = 0.15,
+      dodge.width = 0.8
+    ),
+    size = 2
+  ) +
+  theme_minimal()+
+  labs(title = "Average cholesterol by country",color="Gender")
+  
+
+
+```
+
+
+
+
+
+```{r T7 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+ggplot(heart,aes(age,chol,colour = factor(gender,levels = c(1,0) ,labels = c("Female", "Male"))))+
+  geom_point()+
+  geom_smooth(method = "lm",se = FALSE)+
+  labs(
+  title = "The Relationship Between Age and Cholesterol",
+  colour= "Gender")
+
+  
+
+
+```
+
+
+
+
+### Dataset Reshaping by Patient ID
+
+Removed country and name columns and melted numeric variables by patient_id, creating a tidy dataset with columns: patient_id, parameter, value for easier analysis.
+
+```{r T8 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+new_obj <- hdmap %>% 
+  select(-country_of_residence, -patient_name) %>% 
+  melt(
+    id.vars = "patient_id",
+    variable.name = "parameter",
+    value.name = "value"
+  )
+
+datatable(new_obj)
+
+```
+
+
+
+### Visualization of Resting Blood Pressure by Country
+
+Visualized resting blood pressure (trestbps) across countries to identify patterns or anomalies.
+
+```{r T9 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+world_map <- map_data("world")
+
+hdmap2 <- hdmap %>%
+  rename(region = country_of_residence)
+
+
+mappp=ggplot(hdmap2, aes(map_id = region, fill = trestbps)) +
+  geom_map(map = world_map, color = "black", size = 0.2) +
+  expand_limits(x = world_map$long, y = world_map$lat) +
+  scale_fill_viridis_c(option = "plasma") +  
+  theme_minimal() +
+  labs(fill = "Trestbps", title = "Trestbps by Region")
+
+ggplotly(mappp)
+
+
+```
+
+
+
+THE END
+
