@@ -1,19 +1,17 @@
-# data-analysis-projects
-Data analytics projects using Excel, SQL and R.
+# Exploratory Data Analysis in R
 
-# Data Analytics Portfolio
-
-This repository contains academic and practice-based data analytics projects
-using Excel, SQL and R.
+This project includes exploratory data analysis performed using R and R Markdown.
 
 ## Tools
-- Excel (Pivot Tables, Lookups, Data Cleaning)
-- SQL (Joins, Aggregations, Subqueries)
-- R (R Markdown, ggplot2, dplyr)
+- R
+- R Markdown
+- ggplot2
+- dplyr
 
-## Project Categories
-- Excel Projects
-- SQL Projects
-- R Projects
+## Tasks performed
+- Data cleaning and preparation
+- Descriptive statistics
+- Data visualization
+- Summary of findings
 
 
