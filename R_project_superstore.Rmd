@@ -1,0 +1,399 @@
+---
+title: "R Project"
+author: "Hamid"
+date: "2026-01-11"
+output: 
+   html_document: 
+     toc: true
+     toc_float: true
+     highlight: zenburn
+---
+
+
+
+
+```{r setup, include=TRUE,echo=FALSE,error=FALSE,warning=FALSE,message=FALSE}
+
+library(dplyr)
+library(data.table)
+library(ggplot2)
+library(lubridate)
+library(readxl)
+library(readr)
+library("DT")
+library(DBI)
+library(RMariaDB)
+library(mailR)
+library(reshape2)
+library(plotly)
+library(scales)
+library(tidyr)
+library(htmlwidgets)
+readRenviron("C:/Users/Acer/OneDrive/Documents/.Renviron")
+
+```
+
+
+
+```{r Table, include=TRUE,echo=FALSE,error=FALSE,warning=FALSE,message=FALSE}
+
+con=dbConnect(
+  drv = RMariaDB::MariaDB(),
+  user = Sys.getenv("MYSQL_USER"),
+  password = Sys.getenv("MYSQL_PASSWORD"),
+  host = Sys.getenv("MYSQL_HOST"),
+  port = 3306
+)
+superst=data.table(dbGetQuery(con,"select * from code_train.superstore ;"))
+
+dbDisconnect(con)
+
+```
+
+
+# Project Overview
+
+This project analyzes a retail dataset to explore order trends, delivery performance, regional distribution, revenue structure, and discount behavior.
+The analysis is performed using R, with a focus on data aggregation, visualization, and basic predictive modeling.  
+
+
+
+
+## Analyzes
+
+### 1. Order Trends by Year and Shipping Mode
+
+- What was done:
+
+Orders were grouped by order year and shipping mode.
+
+The number of orders and total profit were calculated.
+
+Results were visualized using line charts to show trends over time.
+
+Purpose-To understand how different shipping modes perform over the years in terms of volume and profitability.
+
+```{r T1 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+
+a=superst %>% 
+  group_by(year(OrderDate),ShipMode) %>% 
+  summarise(say=n(),toplam=sum(Profit,na.rm = TRUE))
+
+datatable(a)
+
+
+ggplotly(ggplot(a,aes(`year(OrderDate)`,say,color=ShipMode))+
+  geom_line())
+
+ggplotly(ggplot(a,aes(`year(OrderDate)`,toplam,color=ShipMode))+
+  geom_line())
+
+
+
+```
+
+
+
+
+### 2. Delivery Time Distribution by Product Category
+
+- What was done:
+
+Delivery time was calculated as the difference between Ship Date and Order Date.
+
+A histogram was used to visualize the distribution of delivery times.
+
+No faceting was applied, as required.
+
+Key insights:
+
+Most orders are delivered within 4 days.
+
+The minimum delivery time is 1 day.
+
+508 orders were delivered in less than 24 hours.
+
+The majority of deliveries are completed within 4–5 days, indicating efficient logistics performance.
+
+```{r T2 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+b=superst %>% 
+  mutate(deliverytime=ShipDate-OrderDate) 
+
+ggplot(b,aes(deliverytime))+
+  geom_histogram(bins = 30,
+    fill = "steelblue",
+    color = "white")+
+  geom_text(stat = "bin",aes(label =after_stat(ifelse(count>0,count,"")),vjust = -0.5))+
+  labs(title = "Order period (number of days)")
+
+
+
+
+
+```
+
+
+
+
+### 3. Regional Distribution of Orders
+
+- What was done:
+
+Orders were aggregated by Region.
+
+A pie chart was created to visualize the share of each region.
+
+Key insights
+
+Order volume ranking by region:
+
+West,East,Central,South
+
+The distribution across regions is relatively balanced, although South has a slightly smaller share.
+
+```{r T3 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+c=superst %>% 
+  group_by(Region) %>% 
+  summarise(say=n())
+
+
+
+c_clean <- c %>%
+  filter(Region %in% c("South", "West", "East", "Central")) %>% 
+  mutate(percent=say/sum(say),labels=percent(percent))
+
+
+
+ggplot(c_clean,aes(x="",say,fill = Region))+
+  geom_bar(stat = "identity",width=1,color="white")+
+  coord_polar(theta = "y")+
+  geom_text(aes(label = labels),position = position_stack(vjust = 0.5))+
+  theme_void()
+
+
+```
+
+
+
+
+### 4.Top 5 Sub-Categories by Revenue Within Each Category
+
+- What was done:
+
+Sales were aggregated by Category and Sub-Category.
+
+Sub-categories were ranked within each category based on total sales.
+
+The top 5 sub-categories per category were selected.
+
+Purpose-To identify the most valuable sub-categories contributing to revenue within each main category.
+
+```{r T4 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+d=superst %>% 
+  group_by(Category,SubCategory) %>% 
+  summarise(top=sum(Sales)) %>% 
+  group_by(Category) %>% 
+  mutate(Rank= rank(-top,ties.method = "first")) %>% 
+  filter(Rank <= 5) 
+
+datatable(d)
+
+
+
+```
+
+
+
+
+### 5. Revenue Performance by Shipping Mode and Segment
+
+- What was done:
+
+A revenue category was created based on profit levels (High, Normal, Low, Loss).
+
+Order data was aggregated by Shipping Mode and Segment.
+
+Total profit was summarized in a wide-format table.
+
+Key insights:
+
+Standard Class has the highest total value across all segments.
+
+The dominance is especially clear in the Consumer and Corporate segments.
+
+Second Class ranks second but lags significantly behind Standard Class.
+
+First Class and Same Day contribute a smaller share overall.
+
+```{r T5 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+
+ superst=superst %>% 
+  mutate(Revenue_category= case_when(Profit > 100 ~ "High",
+                                     Profit > 50 ~ "Normal",
+                                     Profit > 0 ~ "Low",
+                                     Profit <= 0 ~ "Loss"))
+
+e=dcast(superst,ShipMode+Segment~Revenue_category,value.var = "Profit",fun.aggregate = sum)
+
+
+datatable(e)
+
+```
+
+
+
+
+### 6. Analysis of “Table” Products and Data Reshaping
+
+What was done:
+
+Orders containing "Table" in the product name were filtered.
+
+Sales and quantity were aggregated by Shipping Mode and Segment.
+
+The data was transformed from wide format to long format.
+
+Purpose-To analyze shipment patterns for table-related products and demonstrate data reshaping techniques.
+
+```{r T6 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+tablesifaris=superst %>% 
+  filter(ProductName %like% "Table") 
+
+setDT(tablesifaris)
+
+tablesifaris_wide=data.table::dcast(tablesifaris,ShipMode~Segment,value.var = c("Sales","Quantity"),fun.aggregate = sum)
+
+tablesifaris_long=melt(tablesifaris_wide,id.vars = "ShipMode" , variable.name = "Segments",value.name = "value")
+
+datatable(tablesifaris_long)
+
+
+```
+
+
+
+
+### 7.Discount Prediction Using Regression
+
+- What was done:
+
+A linear regression model was built to predict Discount using:
+
+Sales
+
+Quantity
+
+Profit
+
+Predicted discount values were generated and stored as a new variable.
+
+Key insights:
+
+Sales, Quantity, and Profit have a statistically significant effect on Discount.
+
+However, the model’s explanatory power is low, suggesting that discounts are largely influenced by other factors not included in the model.
+
+```{r T7 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+model=lm(Discount~Sales+Quantity+Profit,data = superst)
+
+summary(model)
+
+superst$pred_discount=predict(model,newdata = superst)
+
+head(superst$pred_discount,10)
+
+```
+
+
+
+
+### 8.Actual vs Predicted Discount Categories
+
+What was done
+
+Discount values were grouped into categorical levels.
+
+Predicted discounts were also categorized.
+
+Order counts were aggregated based on actual vs predicted discount categories.
+
+Purpose-To compare real discount behavior with model-based predictions at a categorical level.
+
+```{r T8 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+superst$discount_cat=case_when(superst$Discount >= 0.70 ~ "High",
+                               superst$Discount >= 0.40 ~ "Normal",
+                               superst$Discount >= 0.10 ~ "Low",
+                               superst$Discount >= 0.00 ~ "No discount")
+
+superst$pred_discount_cat=case_when(
+      superst$pred_discount == 0 ~ "No Discount",
+      superst$pred_discount > 0 & superst$pred_discount <= 0.05 ~ "Low",
+      superst$pred_discount > 0.05 & superst$pred_discount <= 0.15 ~ "Medium",
+     superst$pred_discount > 0.15 ~ "High")
+    
+
+```
+
+
+
+### 9. Distribution of Sales and Profit
+
+What was done:
+
+Sales and Profit were reshaped into a long format.
+
+Both distributions were visualized on the same histogram without faceting.
+
+Key insights:
+
+Sales and Profit distributions largely overlap.
+
+Profit shows a left skew due to negative profit values.
+
+Sales distribution is skewed to the right, as sales values are non-negative.
+
+```{r T9 ,include=TRUE,echo=TRUE,error=FALSE,warning=FALSE,message=FALSE }
+
+
+df_long <- superst %>%
+  select(Sales, Profit) %>%
+  pivot_longer(
+    cols = c(Sales, Profit),
+    names_to = "Indicator",
+    values_to = "Value"
+  )
+
+
+
+qrafik <- ggplot(df_long, aes(x = Value, fill = Indicator)) +
+  geom_histogram(
+    bins = 30,
+    alpha = 0.5,
+    position = "identity"
+  ) +
+  labs(
+    title = "Distribution of Sales and Profit",
+    x = "Value",
+    y = "Count",
+    fill = "Indicator"
+  ) +
+  theme_minimal()
+ggplotly(qrafik)
+
+
+```
+
+
+
+
+
+
+
